@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" />
+    <title>透析管理专业版</title>
+    
+    <!-- Styles -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              primary: '#0ea5e9', // sky-500
+              secondary: '#64748b', // slate-500
+              danger: '#ef4444', // red-500
+              success: '#22c55e', // green-500
+              bgLight: '#f1f5f9', // slate-100
+            },
+            fontFamily: {
+              sans: ['PingFang SC', 'Microsoft YaHei', 'Inter', 'system-ui', 'sans-serif'],
+            }
+          }
+        }
+      }
+    </script>
+    <style>
+      .no-scrollbar::-webkit-scrollbar { display: none; }
+      .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+      .mask-linear-gradient-right { -webkit-mask-image: linear-gradient(to right, black 90%, transparent 100%); mask-image: linear-gradient(to right, black 90%, transparent 100%); }
+    </style>
+
+    <!-- Dependencies -->
+    <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide-react@0.263.1/dist/umd/lucide-react.js"></script>
+    <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+  <script type="importmap">
+{
+  "imports": {
+    "react/": "https://esm.sh/react@^19.2.3/",
+    "react": "https://esm.sh/react@^19.2.3",
+    "lucide-react": "https://esm.sh/lucide-react@^0.561.0",
+    "recharts": "https://esm.sh/recharts@^3.5.1",
+    "react-dom/": "https://esm.sh/react-dom@^19.2.3/"
+  }
+}
+</script>
+</head>
+  <body class="bg-gray-50 text-slate-800 antialiased">
+    <div id="root"></div>
+
+    <script type="text/babel" data-presets="typescript,react">
+      const { useState, useEffect, useMemo, useRef } = React;
+      const { createRoot } = ReactDOM;
+      const { 
+        X, Activity, FileText, Clock, Clipboard, Pill, FilePlus, 
+        User, Phone, AlertCircle, ShieldAlert, TrendingUp, ChevronRight, ChevronLeft, ChevronDown,
+        Plus, Edit2, Ban, CheckSquare, Square, Trash2, Check, Calendar: CalendarIcon,
+        PlayCircle, PauseCircle, PenTool, FlaskConical, History, ArrowRight, Search, LayoutGrid, List, ClipboardCheck, ArrowLeft
+      } = lucideReact;
+      const { 
+        LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList 
+      } = Recharts;
+
+      // --- TYPES ---
+      enum DialysisMode {
+        HD = 'HD',
+        HDF = 'HDF',
+        HF = 'HF',
+        HFD = 'HFD',
+        HD_HP = 'HD+HP'
+      }
+
+      enum ShiftType {
+        MORNING = 'Morning',
+        AFTERNOON = 'Afternoon',
+        NIGHT = 'Night'
+      }
+
+      // --- CONSTANTS & MOCK DATA ---
+      const generateVitals = () => {
+        const baseSBP = 110 + Math.floor(Math.random() * 40);
+        const baseDBP = 60 + Math.floor(Math.random() * 25);
+        const baseHR = 65 + Math.floor(Math.random() * 30);
+        const points = [];
+        const times = ['08:00', '09:00', '10:00', '11:00', '12:00'];
+        let prevSBP = baseSBP, prevDBP = baseDBP, prevHR = baseHR;
+
+        for (let i = 0; i < times.length; i++) {
+          const diffSBP = Math.floor(Math.random() * 31) - 15; 
+          const diffDBP = Math.floor(Math.random() * 17) - 8;
+          const diffHR = Math.floor(Math.random() * 21) - 10;
+          let sbp = prevSBP + diffSBP;
+          let dbp = prevDBP + diffDBP;
+          let hr = prevHR + diffHR;
+          if (sbp < 90) sbp = 90; if (sbp > 180) sbp = 180;
+          if (dbp < 50) dbp = 50; if (dbp > 110) dbp = 110;
+          if (hr < 50) hr = 50;   if (hr > 120) hr = 120;
+          points.push({ sbp, dbp, hr, timestamp: times[i] });
+          prevSBP = sbp; prevDBP = dbp; prevHR = hr;
+        }
+        return points;
+      };
+
+      const generateLabHistory = (baseValue, variance, count = 5) => {
+        const history = [];
+        const dates = ['10-20', '11-03', '11-17', '12-01', '12-15'];
+        for (let i = 0; i < count; i++) {
+          const val = baseValue + (Math.random() * variance * 2 - variance);
+          history.push({ date: dates[i], value: parseFloat(val.toFixed(2)) });
+        }
+        return history;
+      };
+
+      const generateLabIndicators = () => {
+        const indicators = [
+          { name: '丙氨酸氨基转移酶', base: 25, variance: 10, unit: 'U/L', range: '9--50' },
+          { name: '天门冬氨酸氨基转移酶', base: 22, variance: 8, unit: 'U/L', range: '15--40' },
+          { name: '尿酸', base: 360, variance: 50, unit: 'μmol/L', range: '155--357' },
+          { name: '超敏C反应蛋白', base: 4, variance: 3, unit: 'mg/L', range: '0--10' },
+          { name: '血红蛋白', base: 110, variance: 15, unit: 'g/L', range: '115--150' },
+          { name: '铁蛋白', base: 100, variance: 40, unit: 'ng/mL', range: '12--135' },
+          { name: '血磷', base: 1.8, variance: 0.6, unit: 'mmol/L', range: '0.8--1.62' },
+          { name: '血钙', base: 2.3, variance: 0.3, unit: 'mmol/L', range: '2.0--2.75' },
+          { name: 'PTH', base: 200, variance: 100, unit: 'pg/mL', range: '14--78' },
+          { name: '血氯', base: 102, variance: 5, unit: 'mmol/L', range: '99--110' },
+          { name: '血钾', base: 4.5, variance: 0.8, unit: 'mmol/L', range: '3.5--5.5' },
+        ];
+        return indicators.map((ind, idx) => {
+          const history = generateLabHistory(ind.base, ind.variance);
+          const currentValue = history[history.length - 1].value;
+          let flag = 'normal';
+          const [minStr, maxStr] = ind.range.split('--');
+          const min = parseFloat(minStr);
+          const max = parseFloat(maxStr);
+          if (currentValue < min) flag = 'low';
+          if (currentValue > max) flag = 'high';
+          return {
+            id: `lab-${idx}`,
+            name: ind.name,
+            value: currentValue,
+            unit: ind.unit,
+            range: ind.range,
+            flag,
+            history
+          };
+        });
+      };
+
+      const generateLabReports = () => {
+          const reports = [
+              { title: '血常规', dept: '检验科', date: '2023-12-15 09:30', status: 'Final', doctor: '张检验' },
+              { title: '肾功能+电解质', dept: '生化室', date: '2023-12-15 10:15', status: 'Final', doctor: '李生化' },
+              { title: '凝血四项', dept: '检验科', date: '2023-12-01 08:45', status: 'Final', doctor: '王凝血' },
+              { title: '传染病八项', dept: '免疫室', date: '2023-11-01 11:20', status: 'Final', doctor: '赵免疫' },
+          ];
+          return reports.filter(() => Math.random() > 0.3).map((r, i) => ({
+              id: `rep-${i}`,
+              ...r,
+              status: Math.random() > 0.8 ? 'Pending' : 'Final'
+          }));
+      };
+
+      const generateHistoryRecords = (dryWeight) => {
+        const dates = ['2023-12-06', '2023-12-04', '2023-12-02', '2023-11-30'];
+        return dates.map((date, idx) => {
+            const preWeight = dryWeight + 2 + Math.random() * 2;
+            const weightLoss = preWeight - dryWeight - Math.random() * 0.5;
+            const postWeight = preWeight - weightLoss;
+            return {
+                id: `hist-${idx}`,
+                date,
+                startTime: '08:00',
+                endTime: '12:00',
+                mode: Math.random() > 0.5 ? DialysisMode.HD : DialysisMode.HDF,
+                doctor: '张盼',
+                preWeight: parseFloat(preWeight.toFixed(1)),
+                postWeight: parseFloat(postWeight.toFixed(1)),
+                weightLoss: parseFloat(weightLoss.toFixed(1)),
+                preBP: `${120 + Math.floor(Math.random()*20)}/${70 + Math.floor(Math.random()*15)}`,
+                preHR: 70 + Math.floor(Math.random()*20),
+                postBP: `${115 + Math.floor(Math.random()*20)}/${65 + Math.floor(Math.random()*15)}`,
+                postHR: 72 + Math.floor(Math.random()*20),
+                summary: idx === 0 ? '' : '透析过程顺利，无不良反应。',
+                vitals: generateVitals(),
+                processRecords: [
+                    { time: '08:00', content: '上机，建立体外循环', doctor: '张盼', nurse: '郑九五' },
+                    { time: '10:00', content: '监测生命体征平稳', doctor: '张盼', nurse: '郑九五' },
+                    { time: '12:00', content: '回血下机，压迫止血', doctor: '张盼', nurse: '郑九五' }
+                ]
+            };
+        });
+      };
+
+      const NAMES = [
+        "张伟", "王芳", "李娜", "刘强", "陈杰", "杨洋", "赵静", "黄勇", "周涛", "吴刚", 
+        "郑强", "孙丽", "马超", "朱琳", "胡伟", "林峰", "郭静", "何勇", "高洁", "罗敏",
+        "徐磊", "韩梅", "宋军", "唐艳", "许平", "邓超", "彭丽", "曾华", "萧峰", "田野",
+        "崔敏", "沈阳", "傅红", "贾亮", "叶婷", "阎强", "余兰", "卢伟", "袁媛", "丁波"
+      ];
+      const DIAGNOSES = ["慢性肾脏病5期", "糖尿病肾病", "高血压肾病", "多囊肾", "IgA肾病", "痛风性肾病", "系统性红斑狼疮"];
+      const ALLERGIES = ["无", "无", "无", "无", "无", "青霉素", "磺胺", "胶布"];
+      const MODES = [DialysisMode.HD, DialysisMode.HDF, DialysisMode.HF, DialysisMode.HFD, DialysisMode.HD_HP];
+      const INSURANCE_TYPES = ['职工医保', '居民医保', '公费医疗', '自费'];
+
+      const commonMeds = [
+        { id: 'm1', name: '碳酸司维拉姆片', dose: '0.8g', frequency: 'tid', status: 'Active', startDate: '2023-01-01' },
+        { id: 'm2', name: '罗沙司他胶囊', dose: '100mg', frequency: 'tiw', status: 'Active', startDate: '2023-02-15' },
+        { id: 'm3', name: '骨化三醇胶囊', dose: '0.25μg', frequency: 'qn', status: 'Stopped', startDate: '2022-12-01' },
+        { id: 'm4', name: '琥珀酸亚铁片', dose: '0.1g', frequency: 'tid', status: 'Active', startDate: '2023-05-10' },
+      ];
+
+      const commonOrders = [
+        { id: 'o1', type: 'Temporary', content: '查血常规、肾功电解质', status: 'Completed', timestamp: '08:15', doctor: '王医生' },
+        { id: 'o2', type: 'LongTerm', content: '低磷低钾饮食', status: 'Active', timestamp: '2023-05-01', doctor: '张主任' },
+      ];
+
+      const generatePatientList = () => {
+        const patients = [];
+        let idCounter = 1;
+        let nameIndex = 0;
+        const createPatient = (shift, ward, bedPrefix, bedNum) => {
+          const isMale = Math.random() > 0.5;
+          const bedNo = `${bedPrefix}${bedNum.toString().padStart(2, '0')}`;
+          const name = NAMES[nameIndex % NAMES.length] + (Math.floor(nameIndex / NAMES.length) > 0 ? nameIndex : '');
+          nameIndex++;
+          const mode = MODES[Math.floor(Math.random() * MODES.length)];
+          const insuranceType = INSURANCE_TYPES[Math.floor(Math.random() * INSURANCE_TYPES.length)];
+          const dryW = 50 + Math.floor(Math.random() * 40);
+          const gain = parseFloat((Math.random() * 3 + 1).toFixed(2));
+          const preW = parseFloat((dryW + gain).toFixed(2));
+          const gainPercent = parseFloat(((gain / dryW) * 100).toFixed(1));
+          const ufTarget = parseFloat((gain * (0.9 + Math.random() * 0.1)).toFixed(2)); 
+          const ufCurrent = Math.random() > 0.5 ? parseFloat((ufTarget * Math.random()).toFixed(2)) : 0;
+          const vitalsHistory = Math.random() > 0.1 ? generateVitals() : [];
+          const latestFromHistory = vitalsHistory.length > 0 ? vitalsHistory[vitalsHistory.length - 1] : null;
+          const latestVitals = latestFromHistory ? {
+              sbp: latestFromHistory.sbp,
+              dbp: latestFromHistory.dbp,
+              hr: latestFromHistory.hr,
+              timestamp: 'Now'
+          } : { sbp: 0, dbp: 0, hr: 0, timestamp: '-' };
+
+          return {
+            id: `p${idCounter++}`,
+            bedNo, name, gender: isMale ? 'Male' : 'Female', age: 30 + Math.floor(Math.random() * 55),
+            patientType: Math.random() > 0.3 ? 'Outpatient' : 'Inpatient',
+            insuranceType, phone: `13${Math.floor(Math.random() * 9 + 1)}${Math.floor(Math.random() * 100000000)}`,
+            familyContact: isMale ? '妻子' : '丈夫', familyPhone: `13${Math.floor(Math.random() * 9 + 1)}${Math.floor(Math.random() * 100000000)}`,
+            avatarUrl: `https://picsum.photos/100/100?random=${idCounter}`,
+            mode, shift, isSignedIn: Math.random() > 0.2, ward,
+            diagnosis: DIAGNOSES[Math.floor(Math.random() * DIAGNOSES.length)],
+            allergies: ALLERGIES[Math.floor(Math.random() * ALLERGIES.length)],
+            latestVitals, vitalsHistory,
+            prescription: {
+              preDialysisWeight: preW, dryWeight: dryW, weightGain: gain, weightGainPercent: gainPercent,
+              ultrafiltrationCurrent: ufCurrent, ultrafiltrationTarget: ufTarget,
+              anticoagulantName: Math.random() > 0.5 ? '那屈肝素' : '阿加曲班',
+              anticoagulantDose: Math.random() > 0.5 ? '4000 IU' : '10 mg',
+              durationMinutes: 240, elapsedMinutes: Math.floor(Math.random() * 200)
+            },
+            medications: JSON.parse(JSON.stringify(commonMeds)),
+            orders: JSON.parse(JSON.stringify(commonOrders)),
+            labIndicators: generateLabIndicators(),
+            labReports: generateLabReports(),
+            historyRecords: generateHistoryRecords(dryW),
+          };
+        };
+
+        for(let i=1; i<=12; i++) patients.push(createPatient(ShiftType.MORNING, 'A区', 'A', i));
+        for(let i=1; i<=4; i++) patients.push(createPatient(ShiftType.MORNING, 'B区', 'B', i));
+        for(let i=1; i<=2; i++) patients.push(createPatient(ShiftType.MORNING, 'C区', 'C', i));
+        for(let i=1; i<=10; i++) patients.push(createPatient(ShiftType.AFTERNOON, 'A区', 'A', i));
+        for(let i=1; i<=5; i++) patients.push(createPatient(ShiftType.AFTERNOON, 'B区', 'B', i));
+        for(let i=1; i<=4; i++) patients.push(createPatient(ShiftType.AFTERNOON, 'C区', 'C', i));
+        for(let i=1; i<=5; i++) patients.push(createPatient(ShiftType.NIGHT, 'A区', 'A', i));
+        for(let i=1; i<=2; i++) patients.push(createPatient(ShiftType.NIGHT, 'B区', 'B', i));
+        return patients;
+      };
+
+      const MOCK_PATIENTS = generatePatientList();
+
+      // --- COMPONENTS ---
+
+      const VitalsChart = ({ data, mini = false }) => {
+        if (!data || data.length === 0) {
+          return (
+            <div className={`flex items-center justify-center text-gray-300 bg-gray-50 rounded border border-dashed border-gray-100 ${mini ? 'h-full text-[10px]' : 'h-64 text-sm'}`}>
+              无数据
+            </div>
+          );
+        }
+        const colorSBP = "#ef4444"; 
+        const colorDBP = "#3b82f6"; 
+        const colorHR = "#94a3b8";
+        if (mini) {
+          return (
+            <div className="h-full w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={data} margin={{ top: 2, right: 0, bottom: 2, left: 0 }}>
+                  <Line type="monotone" dataKey="sbp" stroke={colorSBP} strokeWidth={2} dot={false} isAnimationActive={false} />
+                  <Line type="monotone" dataKey="dbp" stroke={colorDBP} strokeWidth={2} dot={false} isAnimationActive={false} />
+                  <Line type="monotone" dataKey="hr" stroke={colorHR} strokeWidth={2} dot={false} strokeDasharray="3 3" isAnimationActive={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          );
+        }
+        return (
+          <div className="h-64 w-full bg-white p-2 rounded-lg">
+            <h4 className="text-sm font-semibold mb-2 text-slate-700 px-2">血压心率趋势</h4>
+            <div className="flex gap-4 px-2 mb-2 text-xs">
+              <div className="flex items-center gap-1"><div className="w-2 h-0.5 bg-red-500"></div>收缩压</div>
+              <div className="flex items-center gap-1"><div className="w-2 h-0.5 bg-blue-500"></div>舒张压</div>
+              <div className="flex items-center gap-1"><div className="w-2 h-0.5 bg-slate-400 border-t border-dashed"></div>心率</div>
+            </div>
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={data} margin={{ top: 5, right: 10, left: -10, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                <XAxis dataKey="timestamp" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#64748b' }} axisLine={false} tickLine={false} domain={['auto', 'auto']} />
+                <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10, fill: '#94a3b8' }} axisLine={false} tickLine={false} domain={['auto', 'auto']} />
+                <Tooltip contentStyle={{ borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)' }} labelStyle={{ color: '#64748b', fontSize: '12px' }} />
+                <Line yAxisId="left" type="monotone" dataKey="sbp" name="收缩压" stroke={colorSBP} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                <Line yAxisId="left" type="monotone" dataKey="dbp" name="舒张压" stroke={colorDBP} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                <Line yAxisId="right" type="monotone" dataKey="hr" name="心率" stroke={colorHR} strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} strokeDasharray="3 3" />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        );
+      };
+
+      const CalendarModal = ({ isOpen, onClose, selectedDate, onSelectDate }) => {
+        const [currentMonth, setCurrentMonth] = useState(new Date(selectedDate));
+        useEffect(() => { if (isOpen) setCurrentMonth(new Date(selectedDate)); }, [isOpen, selectedDate]);
+        if (!isOpen) return null;
+        const getDaysInMonth = (year, month) => new Date(year, month + 1, 0).getDate();
+        const getFirstDayOfMonth = (year, month) => new Date(year, month, 1).getDay();
+        const year = currentMonth.getFullYear();
+        const month = currentMonth.getMonth();
+        const daysInMonth = getDaysInMonth(year, month);
+        const firstDay = getFirstDayOfMonth(year, month);
+        const days = [];
+        for (let i = 0; i < firstDay; i++) days.push(null);
+        for (let i = 1; i <= daysInMonth; i++) days.push(new Date(year, month, i));
+        const handlePrevMonth = () => setCurrentMonth(new Date(year, month - 1, 1));
+        const handleNextMonth = () => setCurrentMonth(new Date(year, month + 1, 1));
+        const isSameDay = (d1, d2) => d1.getFullYear() === d2.getFullYear() && d1.getMonth() === d2.getMonth() && d1.getDate() === d2.getDate();
+        const isToday = (d) => isSameDay(d, new Date());
+        return (
+          <div className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-sm animate-in fade-in duration-200" onClick={onClose}>
+            <div className="bg-white w-full sm:w-[90%] max-w-sm rounded-t-2xl sm:rounded-2xl p-4 overflow-hidden animate-in slide-in-from-bottom duration-300 shadow-2xl" onClick={e => e.stopPropagation()}>
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="font-bold text-lg text-gray-800">选择日期</h3>
+                <button onClick={onClose} className="p-1 rounded-full hover:bg-gray-100"><X size={20} className="text-gray-500" /></button>
+              </div>
+              <div className="flex items-center justify-between mb-4 px-2">
+                  <button onClick={handlePrevMonth} className="p-1 hover:bg-gray-100 rounded-full text-gray-600"><ChevronLeft size={20} /></button>
+                  <span className="font-bold text-gray-800 text-lg">{year}年 {month + 1}月</span>
+                  <button onClick={handleNextMonth} className="p-1 hover:bg-gray-100 rounded-full text-gray-600"><ChevronRight size={20} /></button>
+              </div>
+              <div className="mb-2">
+                  <div className="grid grid-cols-7 mb-2 text-center">{['日', '一', '二', '三', '四', '五', '六'].map(d => <div key={d} className="text-xs text-gray-400 font-medium py-1">{d}</div>)}</div>
+                  <div className="grid grid-cols-7 gap-1">
+                      {days.map((date, idx) => {
+                          if (!date) return <div key={idx} className="aspect-square"></div>;
+                          const isSelected = isSameDay(date, selectedDate);
+                          const today = isToday(date);
+                          return (
+                              <button key={idx} onClick={() => { onSelectDate(date); onClose(); }} className={`aspect-square rounded-full flex flex-col items-center justify-center relative text-sm font-medium transition-all ${isSelected ? 'bg-blue-600 text-white shadow-md' : 'text-gray-700 hover:bg-gray-100'} ${today && !isSelected ? 'text-blue-600 font-bold bg-blue-50' : ''}`}>
+                                  <span>{date.getDate()}</span>
+                                  {today && <span className={`absolute bottom-1 w-1 h-1 rounded-full ${isSelected ? 'bg-white' : 'bg-blue-600'}`}></span>}
+                              </button>
+                          );
+                      })}
+                  </div>
+              </div>
+              <button className="w-full mt-2 bg-gray-100 text-blue-600 py-3 rounded-xl font-bold active:bg-gray-200 transition-colors" onClick={() => { onSelectDate(new Date()); onClose(); }}>回到今天</button>
+            </div>
+          </div>
+        );
+      };
+
+      const PatientCard = ({ patient, viewMode, onOpenPanel, onUpdatePatient, isSimple = false }) => {
+        const { prescription, latestVitals } = patient;
+        const [showTypeConfirm, setShowTypeConfirm] = useState(false);
+        const progressPercent = Math.min(100, Math.max(0, (prescription.ultrafiltrationCurrent / prescription.ultrafiltrationTarget) * 100));
+        const remainingMinutes = prescription.durationMinutes - prescription.elapsedMinutes;
+        const remainingTimeStr = remainingMinutes > 0 ? `${Math.floor(remainingMinutes / 60)}h${remainingMinutes % 60}m` : '0m';
+
+        const handleTypeClick = (e) => { e.stopPropagation(); setShowTypeConfirm(true); };
+        const confirmTypeChange = () => { onUpdatePatient(patient.id, { patientType: patient.patientType === 'Inpatient' ? 'Outpatient' : 'Inpatient' }); setShowTypeConfirm(false); };
+        
+        const PatientTypeBadge = ({ compact = false }) => (
+            <span onClick={handleTypeClick} className={`inline-block rounded cursor-pointer transition-colors border select-none shrink-0 ${patient.patientType === 'Inpatient' ? 'bg-blue-50 text-blue-600 border-blue-100 active:bg-blue-100' : 'bg-green-50 text-green-600 border-green-100 active:bg-green-100'} ${compact ? 'px-[3px] py-[1px] text-[9px]' : 'px-1.5 py-0.5 text-xs font-bold'}`}>
+              {patient.patientType === 'Inpatient' ? '住院' : '门诊'}
+            </span>
+        );
+
+        if (viewMode === 'overview') {
+          return (
+            <div className="bg-white rounded-lg shadow-sm border border-gray-200 px-1.5 py-2 flex flex-col h-full hover:shadow-md transition-shadow cursor-pointer relative overflow-hidden group" onClick={() => onOpenPanel(patient, 'chart')}>
+              <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center gap-1 min-w-0 flex-1 overflow-hidden mr-0.5">
+                      {!isSimple && <span className="font-bold text-gray-900 text-xs leading-none flex-shrink-0">{patient.bedNo}</span>}
+                      <span className="font-medium text-gray-600 text-[11px] truncate leading-none pt-0.5">{patient.name}</span>
+                  </div>
+                  <span onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'rx'); }} className={`px-1 py-[1px] rounded-[3px] text-[9px] font-bold border leading-none flex-shrink-0 ${patient.mode === 'HDF' ? 'text-purple-600 border-purple-100 bg-purple-50' : 'text-blue-600 border-blue-100 bg-blue-50'}`}>{patient.mode}</span>
+              </div>
+              {!isSimple ? (
+                <>
+                  <div className="flex justify-between items-end text-[10px] mb-1 whitespace-nowrap overflow-hidden w-full" onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'rx'); }}>
+                      <div className="flex items-baseline leading-none tracking-tighter">
+                          <span className="text-gray-900 font-bold text-sm">{prescription.ultrafiltrationCurrent.toFixed(2)}</span>
+                          <span className="text-gray-400 font-normal mx-[1px] text-[10px] transform translate-y-[-1px]">/</span>
+                          <span className="text-gray-500 font-medium text-[10px]">{prescription.ultrafiltrationTarget}</span>
+                      </div>
+                      <div className={`font-medium leading-none tracking-tight flex items-center mb-0.5 ${remainingMinutes < 30 ? 'text-orange-500' : 'text-blue-600'}`}>
+                          <Clock size={9} className="mr-0.5" strokeWidth={2.5} />{remainingTimeStr}
+                      </div>
+                  </div>
+                  <div className="w-full bg-gray-100 rounded-full h-1 overflow-hidden mb-1.5" onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'rx'); }}>
+                      <div className="bg-emerald-500 h-1 rounded-full" style={{ width: `${progressPercent}%` }}></div>
+                  </div>
+                  <div className="flex-1 flex flex-col justify-end min-h-[36px]" onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'vitals'); }}>
+                      <div className="h-8 w-full -mx-0.5 pointer-events-none"><VitalsChart data={patient.vitalsHistory} mini={true} /></div>
+                      <div className="flex items-center justify-between text-[10px] font-medium text-gray-600 leading-none pt-0.5 border-t border-gray-50/50 mt-0.5">
+                          <span className={latestVitals.sbp > 140 || latestVitals.sbp < 90 ? 'text-red-500 font-bold' : ''}>{latestVitals.sbp}/{latestVitals.dbp}</span>
+                          <span className={`flex items-center ${latestVitals.hr > 100 || latestVitals.hr < 60 ? 'text-red-500 font-bold' : ''}`}><Activity size={9} className="mr-0.5" />{latestVitals.hr}</span>
+                      </div>
+                  </div>
+                </>
+              ) : (
+                 <div className="flex-1 flex flex-col justify-end">
+                     <div className="mt-1 flex items-center gap-1 flex-wrap"><PatientTypeBadge compact /></div>
+                     <div className="text-[10px] text-gray-400 mt-2 truncate">{patient.diagnosis}</div>
+                 </div>
+              )}
+              {showTypeConfirm && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-[1px] px-8" onClick={(e) => { e.stopPropagation(); setShowTypeConfirm(false); }}><div className="bg-white rounded-2xl shadow-2xl w-full max-w-xs p-5 text-center" onClick={e => e.stopPropagation()}><h3 className="text-lg font-bold mb-2">切换患者类型</h3><div className="grid grid-cols-2 gap-3 mt-4"><button onClick={() => setShowTypeConfirm(false)} className="py-2.5 bg-gray-100 rounded-xl">取消</button><button onClick={confirmTypeChange} className="py-2.5 bg-blue-600 text-white rounded-xl">确认</button></div></div></div>}
+            </div>
+          );
+        }
+        return (
+          <div className="bg-white rounded-xl shadow-sm border border-gray-100 mb-3 overflow-hidden p-4 relative transition-all active:bg-gray-50" onClick={() => onOpenPanel(patient)}>
+            <div className={`flex justify-between ${isSimple ? 'items-center' : 'items-start'} mb-3`}>
+                <div className={`flex gap-3 min-w-0 flex-1 cursor-pointer ${isSimple ? 'items-center' : ''}`} onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'chart'); }}>
+                    <img src={patient.avatarUrl} alt={patient.name} className="w-12 h-12 rounded-full bg-gray-200 object-cover shrink-0" />
+                    <div className="flex-1 min-w-0">
+                        {isSimple ? (
+                            <div className="flex flex-col gap-1.5 min-w-0 justify-center">
+                                <div className="flex items-center gap-2"><span className="text-base font-bold text-gray-800 leading-none truncate">{patient.name}</span><span className="text-xs text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-100 shrink-0">{patient.insuranceType}</span></div>
+                                <div className="flex items-center gap-2 text-xs text-gray-500 whitespace-nowrap overflow-hidden"><span className="shrink-0">干体重:{prescription.dryWeight}kg</span><PatientTypeBadge compact /><span className="shrink-0 text-gray-400">({patient.gender === 'Male' ? '男' : '女'}, {patient.age})</span></div>
+                            </div>
+                        ) : (
+                            <>
+                                <div className="flex items-baseline gap-2 mb-0.5"><span className="text-lg font-bold text-gray-900 leading-none">{patient.bedNo}</span><span className="text-base font-bold text-gray-800 leading-none truncate">{patient.name}</span><PatientTypeBadge /></div>
+                                <div className="text-xs text-gray-500 flex items-center gap-2 mt-1"><span>({patient.gender === 'Male' ? '男' : '女'}，{patient.age})</span><span className={`px-1.5 py-0.5 rounded border ${patient.mode === 'HDF' ? 'text-purple-600 border-purple-200 bg-purple-50' : 'text-blue-600 border-blue-200 bg-blue-50'}`}>{patient.mode}</span></div>
+                            </>
+                        )}
+                    </div>
+                </div>
+                {!isSimple && (
+                    <div className="flex flex-col items-end -mt-1 -mr-2 cursor-pointer" onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'vitals'); }}>
+                        <div className="w-24 h-10 mb-1 pointer-events-none"><VitalsChart data={patient.vitalsHistory} mini={true} /></div>
+                        <div className="flex items-center gap-2 text-xs font-medium"><span className={latestVitals.sbp > 140 || latestVitals.sbp < 90 ? 'text-red-500 font-bold' : 'text-gray-700'}>{latestVitals.sbp}/{latestVitals.dbp}</span><span className={`flex items-center gap-0.5 ${latestVitals.hr > 100 || latestVitals.hr < 60 ? 'text-red-500 font-bold' : 'text-gray-500'}`}><Activity size={10} /> {latestVitals.hr}</span></div>
+                    </div>
+                )}
+            </div>
+            {!isSimple && (
+                <div className="cursor-pointer active:bg-gray-50 rounded-lg p-1 -mx-1 transition-colors" onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'rx'); }}>
+                    <div className="flex items-center gap-4 mb-3 text-sm text-gray-700">
+                        <div className="flex items-center gap-1" title="干体重"><span className="font-bold text-gray-500 text-xs font-sans bg-gray-100 px-1 rounded">W</span><span className="font-bold text-gray-800">{prescription.dryWeight}</span></div>
+                        <div className="flex items-center gap-1" title="透前体重"><div className="flex items-center bg-orange-50 px-1 rounded text-orange-600 gap-0.5"><span className="font-bold text-xs font-sans">W</span><ArrowLeft size={10} strokeWidth={3} /></div><span className="font-bold text-gray-800">{prescription.preDialysisWeight}</span></div>
+                        <div className="text-blue-600 font-medium bg-blue-50 px-1.5 py-0.5 rounded text-xs">△{prescription.weightGain} ({prescription.weightGainPercent}%)</div>
+                    </div>
+                    <div className="mb-3">
+                        <div className="flex justify-between items-center text-xs mb-1.5"><div className="flex items-center gap-1 text-gray-500 font-medium"><Clock size={12} /><span>{remainingTimeStr}</span></div><span className="font-bold text-blue-600">{prescription.ultrafiltrationCurrent}L/{prescription.ultrafiltrationTarget}L</span></div>
+                        <div className="w-full bg-gray-100 rounded-full h-1.5"><div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${progressPercent}%` }}></div></div>
+                    </div>
+                    <div className="bg-gray-50 rounded px-3 py-2"><div className="text-xs text-gray-500 flex items-center gap-1"><span>抗凝剂:</span><span className="text-gray-700 font-medium">{prescription.anticoagulantName} {prescription.anticoagulantDose}</span></div></div>
+                </div>
+            )}
+            <div className={`grid grid-cols-5 gap-2 pt-3 border-t border-gray-50 ${isSimple ? 'mt-1 pt-3' : ''}`}>
+                <button onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'labs'); }} className="flex items-center justify-center gap-1 text-gray-500 hover:text-blue-600 hover:bg-blue-50 py-2 rounded transition-colors"><FlaskConical size={14} /><span className="text-xs font-medium">检验</span></button>
+                <button onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'orders'); }} className="flex items-center justify-center gap-1 text-gray-500 hover:text-blue-600 hover:bg-blue-50 py-2 rounded transition-colors"><FilePlus size={14} /><span className="text-xs font-medium">医嘱</span></button>
+                <button onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'meds'); }} className="flex items-center justify-center gap-1 text-gray-500 hover:text-blue-600 hover:bg-blue-50 py-2 rounded transition-colors"><Pill size={14} /><span className="text-xs font-medium">用药</span></button>
+                <button onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'history', 'writeSummary'); }} className="flex items-center justify-center gap-1 text-gray-500 hover:text-blue-600 hover:bg-blue-50 py-2 rounded transition-colors"><ClipboardCheck size={14} /><span className="text-xs font-medium">小结</span></button>
+                <button onClick={(e) => { e.stopPropagation(); onOpenPanel(patient, 'history'); }} className="flex items-center justify-center gap-1 text-gray-500 hover:text-blue-600 hover:bg-blue-50 py-2 rounded transition-colors"><History size={14} /><span className="text-xs font-medium">历史</span></button>
+            </div>
+            {showTypeConfirm && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-[1px] px-8" onClick={(e) => { e.stopPropagation(); setShowTypeConfirm(false); }}><div className="bg-white rounded-2xl shadow-2xl w-full max-w-xs p-5 text-center" onClick={e => e.stopPropagation()}><h3 className="text-lg font-bold mb-2">切换患者类型</h3><div className="grid grid-cols-2 gap-3 mt-4"><button onClick={() => setShowTypeConfirm(false)} className="py-2.5 bg-gray-100 rounded-xl">取消</button><button onClick={confirmTypeChange} className="py-2.5 bg-blue-600 text-white rounded-xl">确认</button></div></div></div>}
+          </div>
+        );
+      };
+
+      const ScheduleRow = ({ patient, onOpenPanel, shiftName }) => (
+        <div onClick={() => onOpenPanel(patient)} className="flex items-center justify-between p-3 bg-white rounded-xl border border-gray-100 mb-2 shadow-sm active:bg-gray-50 active:scale-[0.99] transition-all cursor-pointer">
+            <div className="flex items-center gap-3 overflow-hidden flex-1">
+                <div className="flex flex-col items-center justify-center shrink-0 w-10">
+                    <span className="text-lg font-bold text-gray-800 leading-none">{patient.bedNo}</span>
+                    <span className={`text-[10px] mt-1 px-1.5 rounded-full ${patient.isSignedIn ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'}`}>{patient.isSignedIn ? '已签' : '排班'}</span>
+                </div>
+                <img src={patient.avatarUrl} alt={patient.name} className="w-10 h-10 rounded-full bg-gray-200 object-cover shrink-0 border-2 border-white shadow-sm" />
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2"><span className="font-bold text-gray-900 text-base truncate">{patient.name}</span><span className={`px-1.5 py-0.5 rounded text-[10px] border shrink-0 ${patient.patientType === 'Inpatient' ? 'bg-blue-50 text-blue-600 border-blue-100' : 'bg-green-50 text-green-600 border-green-100'}`}>{patient.patientType === 'Inpatient' ? '住院' : '门诊'}</span></div>
+                    <div className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5 truncate"><span>{patient.gender === 'Male' ? '男' : '女'} {patient.age}</span><span className="text-gray-300">|</span><span className={`font-medium ${patient.mode === 'HDF' ? 'text-purple-600' : 'text-blue-600'}`}>{patient.mode}</span><span className="text-gray-300">|</span><span className="text-gray-500">{patient.ward}</span></div>
+                </div>
+            </div>
+            <div className="flex items-center gap-2 pl-2 shrink-0 border-l border-gray-100 ml-2">
+                 <div className="text-xs text-right hidden sm:block"><div className="text-gray-400">计划时间</div><div className="font-mono text-gray-600 font-bold">{shiftName === ShiftType.MORNING ? '08:00' : shiftName === ShiftType.AFTERNOON ? '13:00' : '18:00'}</div></div>
+                 <ArrowRight size={16} className="text-gray-300" />
+            </div>
+        </div>
+      );
+
+      const ShiftSection = ({ shiftName, patients, viewMode, onOpenPanel, onUpdatePatient, defaultOpen = true, isSimple = false, isScheduleView = false }) => {
+        const [isOpen, setIsOpen] = useState(defaultOpen);
+        if (patients.length === 0) return null;
+        const WARDS = ['A区', 'B区', 'C区'];
+        const WARD_CAPACITY = { 'A区': 16, 'B区': 5, 'C区': 4 };
+        const TOTAL_CAPACITY = 25;
+        const currentCount = patients.length;
+        const modeStats = patients.reduce((acc, curr) => { acc[curr.mode] = (acc[curr.mode] || 0) + 1; return acc; }, {});
+        const modeString = Object.entries(modeStats).map(([mode, count]) => `${mode}:${count}`).join(' ');
+        const headerColors = { [ShiftType.MORNING]: 'bg-amber-50 border-l-4 border-amber-400', [ShiftType.AFTERNOON]: 'bg-blue-50 border-l-4 border-blue-400', [ShiftType.NIGHT]: 'bg-indigo-50 border-l-4 border-indigo-400' };
+        const shiftLabels = { [ShiftType.MORNING]: '上午', [ShiftType.AFTERNOON]: '下午', [ShiftType.NIGHT]: '夜班' };
+        const patientsByWard = patients.reduce((acc, patient) => { const ward = patient.ward || '其它'; if (!acc[ward]) acc[ward] = []; acc[ward].push(patient); return acc; }, {});
+
+        return (
+          <div className="mb-4">
+              <div className={`sticky top-[108px] z-20 flex justify-between items-center px-4 py-2 mb-2 shadow-sm cursor-pointer transition-colors ${headerColors[shiftName]}`} onClick={() => setIsOpen(!isOpen)}>
+                  <div className="flex flex-col"><div className="flex items-center gap-2"><span className="font-bold text-gray-800">{shiftLabels[shiftName]}</span><span className="text-sm font-medium text-gray-600">（{currentCount}/{TOTAL_CAPACITY}）</span></div>{!isScheduleView && <div className="text-[10px] text-gray-500 font-mono">[{modeString}]</div>}</div>
+                  {isOpen ? <ChevronUp size={18} className="text-gray-500"/> : <ChevronDown size={18} className="text-gray-500"/>}
+              </div>
+              {isOpen && (
+                  <div className="px-4 pb-2">
+                      {WARDS.map((ward) => {
+                          const wardPatients = patientsByWard[ward] || [];
+                          if (wardPatients.length === 0) return null;
+                          return (
+                              <div key={ward} className="mb-4">
+                                  <div className="flex items-center gap-2 mb-2 ml-1"><span className="bg-gray-100 text-gray-600 text-xs font-bold px-2 py-0.5 rounded border border-gray-200">{ward}</span><span className="text-xs text-gray-400 font-medium">{wardPatients.length}/{WARD_CAPACITY[ward] || '-'}</span><div className="h-px bg-gray-200 flex-1"></div></div>
+                                  {isScheduleView ? (<div className="flex flex-col">{wardPatients.map(patient => <ScheduleRow key={patient.id} patient={patient} onOpenPanel={onOpenPanel} shiftName={shiftName} />)}</div>) : (<div className={`${viewMode === 'overview' ? 'grid grid-cols-3 gap-2' : 'flex flex-col'}`}>{wardPatients.map(patient => <PatientCard key={patient.id} patient={patient} viewMode={viewMode} onOpenPanel={onOpenPanel} onUpdatePatient={onUpdatePatient} isSimple={isSimple} />)}</div>)}
+                              </div>
+                          );
+                      })}
+                  </div>
+              )}
+          </div>
+        );
+      };
+
+      const Header = ({ totalCount, filterState, setFilterState, searchQuery, setSearchQuery, selectedDate, setSelectedDate }) => {
+        const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+        const handleSelect = (key, value) => setFilterState(prev => ({ ...prev, [key]: value }));
+        const WARD_OPTIONS = [{ label: '全部病区', value: '' }, { label: 'A区', value: 'A区' }, { label: 'B区', value: 'B区' }, { label: 'C区', value: 'C区' }];
+        const SHIFT_OPTIONS = [{ label: '全部班次', value: '' }, { label: '上午', value: ShiftType.MORNING }, { label: '下午', value: ShiftType.AFTERNOON }, { label: '夜班', value: ShiftType.NIGHT }];
+        const PATIENT_TYPE_OPTIONS = [{ label: '全部类型', value: '' }, { label: '门诊', value: 'Outpatient' }, { label: '住院', value: 'Inpatient' }];
+        const INSURANCE_OPTIONS = [{ label: '全部医保', value: '' }, { label: '职工医保', value: '职工医保' }, { label: '居民医保', value: '居民医保' }, { label: '公费医疗', value: '公费医疗' }, { label: '自费', value: '自费' }];
+        const SCHEDULE_OPTIONS = [{ label: '全部排班', value: '' }, { label: '今日排班', value: 'today' }];
+        const getLabel = (options, currentValue, defaultLabel) => { if (!currentValue) return defaultLabel; const found = options.find(opt => opt.value === currentValue); return found ? found.label : defaultLabel; };
+        const MobileSelect = ({ value, onChange, options, label }) => (
+          <div className="relative inline-block shrink-0"><div className={`flex items-center gap-1 px-2 py-1.5 border rounded-full text-xs whitespace-nowrap transition-colors ${value ? 'bg-blue-50 border-blue-200 text-blue-600 font-medium' : 'bg-white border-gray-200 text-gray-600'}`}>{getLabel(options, value, label)} <ChevronDown size={12} className="opacity-60"/></div><select value={value} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 w-full h-full opacity-0 z-10">{options.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}</select></div>
+        );
+        const handleDateChange = (days) => { const newDate = new Date(selectedDate); newDate.setDate(newDate.getDate() + days); setSelectedDate(newDate); };
+        const isScheduleMode = filterState.tab === 'schedule';
+        const isSimpleTab = filterState.tab === 'all' || filterState.tab === 'mine';
+        return (
+          <>
+          <div className="sticky top-0 z-30 bg-white shadow-sm border-b border-gray-100">
+            <div className="px-4 py-2 bg-primary"><div className="relative"><input type="text" placeholder="搜索姓名、床位号..." className="w-full pl-10 pr-4 py-2.5 rounded-full bg-white/20 text-white placeholder-white/70 backdrop-blur-sm focus:outline-none focus:bg-white focus:text-gray-800 focus:placeholder-gray-400 transition-all text-sm" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} /><Search className="absolute left-3 top-3 text-white/70" size={18} /></div></div>
+            <div className="flex border-b border-gray-100 overflow-x-auto no-scrollbar touch-pan-x">
+              {['today:当日治疗', 'schedule:排班', 'all:全部患者', 'mine:我的患者'].map(item => { const [key, label] = item.split(':'); return <button key={key} onClick={() => setFilterState(prev => ({ ...prev, tab: key }))} className={`flex-shrink-0 w-1/4 min-w-[85px] py-3 text-sm font-semibold text-center relative active:bg-gray-50 transition-colors ${filterState.tab === key ? 'text-primary' : 'text-gray-500'}`}>{label}{filterState.tab === key && <div className="absolute bottom-0 left-1/4 right-1/4 h-0.5 bg-primary rounded-t-full"></div>}</button>})}
+            </div>
+            <div className="px-3 py-2 flex items-center bg-gray-50 border-b border-gray-100 justify-between">
+              <div className="flex-1 flex items-center gap-2 overflow-x-auto no-scrollbar min-w-0 pr-2 mask-linear-gradient-right">
+                {isScheduleMode && (<div className="flex items-center bg-white rounded-full border border-gray-200 p-0.5 shrink-0 shadow-sm"><button onClick={() => handleDateChange(-1)} className="p-1.5 text-gray-500 hover:text-blue-600 active:bg-gray-100 rounded-full"><ChevronLeft size={14} /></button><div className="flex items-center gap-1 px-2 text-sm font-bold text-gray-700 justify-center cursor-pointer active:opacity-70" onClick={() => setIsCalendarOpen(true)}><CalendarIcon size={14} className="text-blue-500 mb-0.5"/><span className="whitespace-nowrap">{selectedDate.toLocaleDateString('zh-CN', {month:'numeric', day:'numeric'})}</span></div><button onClick={() => handleDateChange(1)} className="p-1.5 text-gray-500 hover:text-blue-600 active:bg-gray-100 rounded-full"><ChevronRight size={14} /></button></div>)}
+                {!isSimpleTab ? (<><MobileSelect value={filterState.ward} onChange={(v) => handleSelect('ward', v)} options={WARD_OPTIONS} label="病区" /><MobileSelect value={filterState.shift} onChange={(v) => handleSelect('shift', v)} options={SHIFT_OPTIONS} label="班次" /></>) : (<><MobileSelect value={filterState.scheduleStatus} onChange={(v) => handleSelect('scheduleStatus', v)} options={SCHEDULE_OPTIONS} label="排班" /><MobileSelect value={filterState.insuranceType} onChange={(v) => handleSelect('insuranceType', v)} options={INSURANCE_OPTIONS} label="医保" /></>)}
+                <MobileSelect value={filterState.patientType} onChange={(v) => handleSelect('patientType', v)} options={PATIENT_TYPE_OPTIONS} label="类型" />
+              </div>
+              <div className="flex items-center gap-2 shrink-0 pl-2 border-l border-gray-200 ml-1">
+                   <div className="text-xs font-bold text-gray-700 whitespace-nowrap flex flex-col items-end leading-tight"><span>{isScheduleMode ? '排班' : isSimpleTab ? (filterState.tab === 'mine' ? '我的' : '全部') : '今天'}</span><span className="text-gray-400 font-normal">{totalCount}人</span></div>
+                   {!isScheduleMode && (<div className="flex bg-gray-200 rounded-lg p-0.5 ml-1"><button onClick={() => setFilterState(prev => ({ ...prev, viewMode: 'detail' }))} className={`p-1.5 rounded-md transition-all ${filterState.viewMode === 'detail' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500'}`}><List size={16} /></button><button onClick={() => setFilterState(prev => ({ ...prev, viewMode: 'overview' }))} className={`p-1.5 rounded-md transition-all ${filterState.viewMode === 'overview' ? 'bg-white text-blue-600 shadow-sm' : 'text-gray-500'}`}><LayoutGrid size={16} /></button></div>)}
+              </div>
+            </div>
+          </div>
+          <CalendarModal isOpen={isCalendarOpen} onClose={() => setIsCalendarOpen(false)} selectedDate={selectedDate} onSelectDate={setSelectedDate} />
+          </>
+        );
+      };
+
+      const FloatingPanel = ({ isOpen, onClose, patient, initialTab = 'chart', initialAction, onUpdatePatient }) => {
+        const [activeTab, setActiveTab] = useState(initialTab);
+        const [isVisible, setIsVisible] = useState(false);
+        const [dragOffset, setDragOffset] = useState(0);
+        const touchStartY = useRef(0);
+        const isDragging = useRef(false);
+        const contentTouchStart = useRef(null);
+        const tabsContainerRef = useRef(null);
+        const tabRefs = useRef([]);
+        const [rxState, setRxState] = useState(null);
+        const tabs = [{ id: 'chart', label: '病历', icon: User }, { id: 'vitals', label: '体征', icon: Activity }, { id: 'labs', label: '检验', icon: FlaskConical }, { id: 'rx', label: '处方', icon: Clipboard }, { id: 'orders', label: '医嘱', icon: FilePlus }, { id: 'meds', label: '用药', icon: Pill }, { id: 'history', label: '历史', icon: History }];
+        
+        useEffect(() => {
+          if (isOpen) { setIsVisible(true); if (initialTab) setActiveTab(initialTab); setDragOffset(0); document.body.style.overflow = 'hidden'; } 
+          else { const timer = setTimeout(() => setIsVisible(false), 300); document.body.style.overflow = ''; return () => clearTimeout(timer); }
+        }, [isOpen, initialTab]);
+        
+        useEffect(() => { if (patient) setRxState({...patient.prescription}); }, [patient]);
+
+        const handleHeaderTouchStart = (e) => { touchStartY.current = e.touches[0].clientY; isDragging.current = true; };
+        const handleHeaderTouchMove = (e) => { if (!isDragging.current) return; const diff = e.touches[0].clientY - touchStartY.current; if (diff > 0) setDragOffset(diff); };
+        const handleHeaderTouchEnd = () => { isDragging.current = false; if (dragOffset > 100) onClose(); else setDragOffset(0); };
+
+        if (!isVisible && !isOpen) return null;
+        if (!patient) return null;
+
+        const handleSaveRx = () => { if (patient && rxState) { onUpdatePatient(patient.id, { prescription: rxState }); onClose(); } };
+
+        return (
+          <>
+            <div className={`fixed inset-0 bg-black/60 backdrop-blur-sm z-40 transition-opacity duration-300 ${isOpen ? 'opacity-100' : 'opacity-0'}`} onClick={onClose} />
+            <div className={`fixed bottom-0 left-0 right-0 bg-gray-50 rounded-t-2xl z-50 shadow-2xl transition-transform duration-300 ease-out h-[94vh] flex flex-col will-change-transform ${isOpen ? 'translate-y-0' : 'translate-y-full'}`} style={{ transform: isOpen ? `translateY(${dragOffset}px)` : 'translateY(100%)', transition: isDragging.current ? 'none' : 'transform 0.3s ease-out' }}>
+              <div className="bg-white rounded-t-2xl flex-shrink-0 relative touch-none" onTouchStart={handleHeaderTouchStart} onTouchMove={handleHeaderTouchMove} onTouchEnd={handleHeaderTouchEnd}>
+                  <div className="w-full flex justify-center pt-3 pb-1 cursor-grab active:cursor-grabbing"><div className="w-12 h-1.5 bg-gray-300 rounded-full"></div></div>
+                  <div className="px-4 py-2 border-b border-gray-100 flex justify-between items-center">
+                      <div><h2 className="text-xl font-bold text-gray-800 flex items-center gap-2"><span className="bg-blue-600 text-white px-2 py-0.5 rounded text-sm font-bold">{patient.bedNo}</span>{patient.name}<span className="text-sm font-normal text-gray-500 ml-1">({patient.gender === 'Male' ? '男' : '女'}，{patient.age}岁)</span></h2><p className="text-xs text-gray-500 mt-1 flex items-center gap-2">{patient.ward} • {patient.mode}</p></div>
+                      <button onClick={onClose} className="p-2 bg-gray-100 rounded-full hover:bg-gray-200 transition-colors"><X size={20} className="text-gray-600" /></button>
+                  </div>
+              </div>
+              <div ref={tabsContainerRef} className="flex overflow-x-auto no-scrollbar bg-white border-b border-gray-100 shrink-0 sticky top-0 z-10 px-2 py-2 gap-1.5 shadow-[0_2px_8px_rgba(0,0,0,0.02)] touch-pan-x">
+                {tabs.map((tab, idx) => { const Icon = tab.icon; const isActive = activeTab === tab.id; return (<button key={tab.id} ref={el => tabRefs.current[idx] = el} onClick={() => setActiveTab(tab.id)} className={`flex-shrink-0 flex flex-col items-center justify-center gap-1 py-1.5 min-w-[60px] rounded-xl transition-all duration-300 ${isActive ? 'bg-blue-50 text-blue-600 shadow-sm ring-1 ring-blue-100' : 'bg-transparent text-gray-400 hover:bg-gray-50'}`}><Icon size={20} className={isActive ? "stroke-2" : "stroke-[1.5]"} /><span className={`text-[10px] ${isActive ? 'font-bold' : 'font-medium'}`}>{tab.label}</span></button>); })}
+              </div>
+              <div className="flex-1 overflow-hidden relative flex flex-col bg-gray-50 touch-pan-y">
+                <div className={`w-full h-full flex flex-col ${['orders', 'labs', 'history'].includes(activeTab) ? '' : 'p-4'}`}>
+                {activeTab === 'chart' && (
+                  <div className="h-full overflow-y-auto space-y-4 pb-20 no-scrollbar touch-pan-y">
+                    <div className="bg-white rounded-xl shadow-sm overflow-hidden p-4 space-y-4">
+                      <div className="flex items-center gap-2 border-b border-gray-100 pb-2"><User size={18} className="text-blue-500" /><h3 className="font-bold text-gray-800">基本信息</h3></div>
+                      <div className="grid grid-cols-2 gap-y-4 gap-x-6 text-sm">
+                         <div><span className="text-gray-500 text-xs block mb-1">本人电话</span><span className="text-gray-900 font-medium">{patient.phone}</span></div>
+                         <div><span className="text-gray-500 text-xs block mb-1">主要诊断</span><span className="text-gray-900 font-medium">{patient.diagnosis}</span></div>
+                         <div className="col-span-2 bg-red-50 p-2 rounded text-red-600 text-xs">过敏史: {patient.allergies}</div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+                {activeTab === 'vitals' && (<div className="bg-white rounded-xl p-4 shadow-sm h-full flex flex-col overflow-y-auto no-scrollbar touch-pan-y"><h3 className="font-bold text-gray-800 mb-4 border-l-4 border-red-500 pl-2">实时生命体征</h3><div className="flex items-end gap-2 mb-6 px-2"><div><span className="text-gray-500 text-xs block mb-1">血压</span><span className="text-4xl font-bold text-gray-800 tracking-tight">{patient.latestVitals.sbp}/{patient.latestVitals.dbp}</span><span className="text-sm text-gray-500 ml-1">mmHg</span></div><div className="ml-auto text-right"><span className="text-gray-500 text-xs block mb-1">心率</span><span className="flex items-center justify-end gap-1 text-red-500 font-bold text-3xl"><Activity size={24} className="animate-pulse"/> {patient.latestVitals.hr}</span><span className="text-sm text-gray-500">bpm</span></div></div><div className="flex-1 min-h-[300px]"><VitalsChart data={patient.vitalsHistory} /></div></div>)}
+                {activeTab === 'rx' && rxState && (
+                  <div className="bg-white rounded-xl shadow-sm flex flex-col h-full overflow-hidden relative">
+                      <div className="flex-1 overflow-y-auto p-3 space-y-3 text-sm no-scrollbar touch-pan-y pb-20">
+                          <div className="bg-slate-50 p-2 rounded border border-gray-200 text-xs space-y-2">
+                             <div className="flex items-center justify-between"><span className="text-gray-600">干体重:</span><input type="number" value={rxState.dryWeight} onChange={(e) => setRxState({...rxState, dryWeight: parseFloat(e.target.value)})} className="w-14 h-7 border rounded px-1 text-center" /></div>
+                             <div className="flex items-center justify-between"><span className="text-gray-600">超滤量:</span><input type="number" value={rxState.ultrafiltrationTarget} onChange={(e) => setRxState({...rxState, ultrafiltrationTarget: parseFloat(e.target.value)})} className="w-14 h-7 border rounded px-1 text-center" /></div>
+                          </div>
+                      </div>
+                      <div className="p-3 border-t border-gray-100 bg-white shrink-0 safe-area-bottom absolute bottom-0 left-0 right-0 z-10"><button onClick={handleSaveRx} className="w-full bg-blue-600 text-white font-bold py-3 rounded-xl shadow-md">调整并确认</button></div>
+                  </div>
+                )}
+                </div>
+              </div>
+            </div>
+          </>
+        );
+      };
+
+      const App = () => {
+        const [patients, setPatients] = useState(MOCK_PATIENTS);
+        const [selectedPatient, setSelectedPatient] = useState(null);
+        const [isPanelOpen, setIsPanelOpen] = useState(false);
+        const [searchQuery, setSearchQuery] = useState('');
+        const [selectedDate, setSelectedDate] = useState(new Date());
+        const [activeTab, setActiveTab] = useState('chart');
+        const [filterState, setFilterState] = useState({ tab: 'today', viewMode: 'detail', ward: '', shift: '', patientType: '', insuranceType: '', scheduleStatus: '', status: '' });
+
+        const handleUpdatePatient = (id, updates) => {
+          setPatients(prev => prev.map(p => p.id === id ? { ...p, ...updates } : p));
+          if (selectedPatient && selectedPatient.id === id) setSelectedPatient(prev => ({ ...prev, ...updates }));
+        };
+        const handleOpenPanel = (patient, tab, action) => { setSelectedPatient(patient); if(tab) setActiveTab(tab); setIsPanelOpen(true); };
+        const handleClosePanel = () => { setIsPanelOpen(false); setTimeout(() => setSelectedPatient(null), 300); };
+        
+        const currentShift = useMemo(() => { const h = new Date().getHours(); return h < 12 ? ShiftType.MORNING : h < 18 ? ShiftType.AFTERNOON : ShiftType.NIGHT; }, []);
+        const filteredPatients = useMemo(() => patients.filter(p => {
+            if (searchQuery && !p.name.includes(searchQuery) && !p.bedNo.includes(searchQuery)) return false;
+            if (filterState.tab === 'mine' && parseInt(p.id.replace('p', '')) % 2 === 0) return false;
+            if (filterState.ward && p.ward !== filterState.ward) return false;
+            if (filterState.shift && p.shift !== filterState.shift) return false;
+            if (filterState.patientType && p.patientType !== filterState.patientType) return false;
+            return true;
+        }).sort((a, b) => a.bedNo.localeCompare(b.bedNo, 'zh-CN', { numeric: true })), [patients, searchQuery, filterState]);
+
+        const grouped = useMemo(() => ({ [ShiftType.MORNING]: filteredPatients.filter(p => p.shift === ShiftType.MORNING), [ShiftType.AFTERNOON]: filteredPatients.filter(p => p.shift === ShiftType.AFTERNOON), [ShiftType.NIGHT]: filteredPatients.filter(p => p.shift === ShiftType.NIGHT) }), [filteredPatients]);
+        const isSimple = filterState.tab === 'all' || filterState.tab === 'mine';
+        const isSchedule = filterState.tab === 'schedule';
+
+        return (
+          <div className="min-h-screen bg-gray-50 pb-20">
+              <Header totalCount={filteredPatients.length} filterState={filterState} setFilterState={setFilterState} searchQuery={searchQuery} setSearchQuery={setSearchQuery} selectedDate={selectedDate} setSelectedDate={setSelectedDate} />
+              <main className="py-2">
+                  {isSimple ? (
+                      <div className={`px-4 pb-2 ${filterState.viewMode === 'overview' ? 'grid grid-cols-3 gap-2' : 'flex flex-col'}`}>{filteredPatients.map(p => <PatientCard key={p.id} patient={p} viewMode={filterState.viewMode} onOpenPanel={handleOpenPanel} onUpdatePatient={handleUpdatePatient} isSimple={true} />)}</div>
+                  ) : (
+                      <>
+                          <ShiftSection shiftName={ShiftType.MORNING} patients={grouped[ShiftType.MORNING]} viewMode={filterState.viewMode} onOpenPanel={handleOpenPanel} onUpdatePatient={handleUpdatePatient} defaultOpen={currentShift === ShiftType.MORNING || isSchedule} isSimple={isSimple} isScheduleView={isSchedule} />
+                          <ShiftSection shiftName={ShiftType.AFTERNOON} patients={grouped[ShiftType.AFTERNOON]} viewMode={filterState.viewMode} onOpenPanel={handleOpenPanel} onUpdatePatient={handleUpdatePatient} defaultOpen={currentShift === ShiftType.AFTERNOON || isSchedule} isSimple={isSimple} isScheduleView={isSchedule} />
+                          <ShiftSection shiftName={ShiftType.NIGHT} patients={grouped[ShiftType.NIGHT]} viewMode={filterState.viewMode} onOpenPanel={handleOpenPanel} onUpdatePatient={handleUpdatePatient} defaultOpen={currentShift === ShiftType.NIGHT || isSchedule} isSimple={isSimple} isScheduleView={isSchedule} />
+                      </>
+                  )}
+                  {filteredPatients.length === 0 && <div className="text-center py-10 text-gray-400">未找到符合条件的患者。</div>}
+              </main>
+              <FloatingPanel isOpen={isPanelOpen} onClose={handleClosePanel} patient={selectedPatient} initialTab={activeTab} onUpdatePatient={handleUpdatePatient} />
+          </div>
+        );
+      };
+
+      const root = createRoot(document.getElementById('root'));
+      root.render(<App />);
+    </script>
+  </body>
+</html>
